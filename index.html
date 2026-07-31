@@ -53,7 +53,7 @@
             background: rgba(255,255,255,0.1);
             border-radius: 14px;
             padding: 18px;
-            margin-bottom: 26px;
+            margin-bottom: 22px;
             text-align: center;
         }
 
@@ -66,6 +66,28 @@
             font-size: 22px;
             font-weight: bold;
             margin-top: 6px;
+        }
+
+        .channel-box {
+            background: rgba(255,255,255,0.08);
+            border: 1px dashed rgba(255,255,255,0.3);
+            border-radius: 14px;
+            padding: 12px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-size: 13px;
+            opacity: 0.85;
+            min-height: 42px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            word-break: break-all;
+        }
+
+        .channel-ok {
+            border-style: solid;
+            border-color: rgba(74, 222, 128, 0.5);
+            color: #bbf7d0;
         }
 
         .download-btn {
@@ -100,39 +122,25 @@
             transform: none;
         }
 
-        .mirror-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1fr;
-            gap: 8px;
-            margin-bottom: 16px;
-        }
-
-        .mirror-btn {
-            padding: 10px 6px;
-            border-radius: 12px;
-            font-size: 12px;
-            color: #fff;
-            background: rgba(255,255,255,0.1);
-            border: 1px solid rgba(255,255,255,0.25);
-            cursor: pointer;
-        }
-
-        .mirror-label {
+        .copy-link {
             display: block;
-            font-size: 10px;
-            opacity: 0.6;
-            margin-bottom: 2px;
-        }
-
-        .mirror-name {
-            font-weight: 600;
+            text-align: center;
+            font-size: 13px;
+            opacity: 0.75;
+            cursor: pointer;
+            margin-bottom: 16px;
+            text-decoration: underline;
+            color: #fff;
+            border: none;
+            background: none;
+            width: 100%;
         }
 
         .tips {
             font-size: 13px;
             opacity: 0.7;
             text-align: center;
-            margin-top: 20px;
+            margin-top: 16px;
             line-height: 1.5;
         }
 
@@ -144,24 +152,22 @@
 <body>
     <div class="glass-card">
         <h1 class="title">Web-to-App 镜像下载</h1>
-        <p class="desc">一键将网页打包为安卓独立APK · GitHub国内加速镜像直下</p>
+        <p class="desc">一键将网页打包为安卓独立APK · 自动选择可用通道</p>
 
         <div class="version-box">
             <div class="version-label">当前检测最新版本</div>
             <div class="version-num" id="versionText">正在拉取版本...</div>
         </div>
 
+        <div class="channel-box" id="channelBox">正在检测下载通道...</div>
+
         <button class="download-btn" id="downloadBtn" disabled>
-            一键国内加速下载APK
+            正在准备下载通道...
         </button>
 
-        <div class="mirror-grid">
-            <button class="mirror-btn" id="m1" type="button"><span class="mirror-label">备选 1</span><span class="mirror-name">ghproxy.net</span></button>
-            <button class="mirror-btn" id="m2" type="button"><span class="mirror-label">备选 2</span><span class="mirror-name">gh-proxy.com</span></button>
-            <button class="mirror-btn" id="m3" type="button"><span class="mirror-label">官方直链</span><span class="mirror-name">GitHub</span></button>
-        </div>
+        <button class="copy-link" id="copyLink" style="display:none;">复制下载链接（备用）</button>
 
-        <p class="tips">下载链接自动搭载国内镜像，点击直接下载无跳转<br>开源仓库：<a href="https://github.com/shiaho777/web-to-app" target="_blank" rel="noopener">shiaho777/web-to-app</a></p>
+        <p class="tips">打开页面会自动检测并选择当前网络可用的下载通道<br>开源仓库：<a href="https://github.com/shiaho777/web-to-app" target="_blank" rel="noopener">shiaho777/web-to-app</a></p>
     </div>
 
     <script>
@@ -171,32 +177,106 @@
         var fallbackUrl = "https://github.com/shiaho777/web-to-app/releases/download/v2.3.5/web-to-app-2.3.5.APK";
 
         var versionEl = document.getElementById("versionText");
+        var channelBox = document.getElementById("channelBox");
         var downloadBtn = document.getElementById("downloadBtn");
-        var m1 = document.getElementById("m1");
-        var m2 = document.getElementById("m2");
-        var m3 = document.getElementById("m3");
-        var targetDownloadUrl = "";
+        var copyLink = document.getElementById("copyLink");
 
-        function go(url) {
-            window.location.href = url;
+        var chosenUrl = "";
+        var ready = false;
+
+        function probe(url, timeout) {
+            return new Promise(function(resolve) {
+                var ctrl = new AbortController();
+                var timer = setTimeout(function() { ctrl.abort(); }, timeout);
+                fetch(url, { method: "GET", headers: { "Range": "bytes=0-0" }, signal: ctrl.signal })
+                    .then(function(res) {
+                        clearTimeout(timer);
+                        resolve(res.ok);
+                    })
+                    .catch(function() {
+                        clearTimeout(timer);
+                        resolve(false);
+                    });
+            });
+        }
+
+        function pickFirstAvailable(candidates, timeout) {
+            var promises = candidates.map(function(c) {
+                return probe(c.url, timeout).then(function(ok) { return { c: c, ok: ok }; });
+            });
+            return new Promise(function(resolve) {
+                var done = false;
+                promises.forEach(function(p) {
+                    p.then(function(r) {
+                        if (r.ok && !done) { done = true; resolve(r.c); }
+                    });
+                });
+                Promise.all(promises).then(function(all) {
+                    if (!done) {
+                        var good = all.filter(function(r) { return r.ok; });
+                        resolve(good.length ? good[0].c : null);
+                    }
+                });
+            });
+        }
+
+        function setChannel(name, url) {
+            chosenUrl = url;
+            ready = true;
+            channelBox.textContent = "已自动选择通道：" + name;
+            channelBox.className = "channel-box channel-ok";
+            downloadBtn.disabled = false;
+            downloadBtn.textContent = "一键下载 APK";
+            copyLink.style.display = "block";
         }
 
         downloadBtn.addEventListener("click", function() {
-            if (!targetDownloadUrl) return;
-            go("https://ghfast.top/" + targetDownloadUrl);
+            if (!ready || !chosenUrl) return;
+            downloadBtn.textContent = "下载已开始，请查看手机通知栏";
+            window.location.href = chosenUrl;
         });
 
-        m1.addEventListener("click", function() {
-            go("https://ghproxy.net/" + targetDownloadUrl);
+        copyLink.addEventListener("click", function() {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(chosenUrl).then(function() {
+                    copyLink.textContent = "已复制！粘贴到浏览器打开";
+                    setTimeout(function() { copyLink.textContent = "复制下载链接（备用）"; }, 2000);
+                });
+            } else {
+                window.prompt("长按复制下载链接：", chosenUrl);
+            }
         });
 
-        m2.addEventListener("click", function() {
-            go("https://gh-proxy.com/" + targetDownloadUrl);
-        });
+        function buildCandidates(assetUrl) {
+            return [
+                { name: "ghfast.top", url: "https://ghfast.top/" + assetUrl },
+                { name: "ghproxy.net", url: "https://ghproxy.net/" + assetUrl },
+                { name: "gh-proxy.com", url: "https://gh-proxy.com/" + assetUrl },
+                { name: "GitHub 官方", url: assetUrl }
+            ];
+        }
 
-        m3.addEventListener("click", function() {
-            go(targetDownloadUrl);
-        });
+        function start(assetUrl) {
+            var candidates = buildCandidates(assetUrl);
+            channelBox.textContent = "正在检测下载通道（约几秒）...";
+            pickFirstAvailable(candidates, 6000).then(function(picked) {
+                if (picked) {
+                    setChannel(picked.name, picked.url);
+                } else {
+                    channelBox.textContent = "所有通道均检测失败，请检查网络后重试";
+                    downloadBtn.textContent = "重试检测";
+                    downloadBtn.disabled = false;
+                    downloadBtn.onclick = function() {
+                        channelBox.textContent = "正在重新检测下载通道...";
+                        downloadBtn.disabled = true;
+                        downloadBtn.textContent = "正在准备下载通道...";
+                        start(assetUrl);
+                    };
+                    copyLink.style.display = "block";
+                    chosenUrl = "https://ghproxy.net/" + assetUrl;
+                }
+            });
+        }
 
         var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         var timer = setTimeout(function() {
@@ -221,16 +301,15 @@
                 }
                 if (!apkAsset) {
                     versionEl.innerText = "未找到APK安装包";
+                    start(fallbackUrl);
                     return;
                 }
                 versionEl.innerText = tagName;
-                targetDownloadUrl = apkAsset.browser_download_url;
-                downloadBtn.disabled = false;
+                start(apkAsset.browser_download_url);
             })
             .catch(function() {
-                versionEl.innerText = "版本拉取失败，已用缓存版本";
-                targetDownloadUrl = fallbackUrl;
-                downloadBtn.disabled = false;
+                versionEl.innerText = "版本拉取失败，已用缓存版本 v2.3.5";
+                start(fallbackUrl);
             })
             .finally(function() {
                 clearTimeout(timer);
