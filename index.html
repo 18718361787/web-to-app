@@ -167,7 +167,7 @@
 
         <button class="copy-link" id="copyLink" style="display:none;">复制下载链接（备用）</button>
 
-        <p class="tips">打开页面会自动检测并选择当前网络可用的下载通道<br>开源仓库：<a href="https://github.com/shiaho777/web-to-app" target="_blank" rel="noopener">shiaho777/web-to-app</a></p>
+        <p class="tips">打开页面会自动检测并选择当前网络可用的下载通道<br>开源仓库：<a href="https://github.com/shiaho777/web-to-app" target="_blank" rel="noopener">shiaho777/web-to-app</a><br><br>网站制作：星落赴尘途</p>
     </div>
 
     <script>
@@ -187,11 +187,12 @@
         function probe(url, timeout) {
             return new Promise(function(resolve) {
                 var ctrl = new AbortController();
-                var timer = setTimeout(function() { ctrl.abort(); }, timeout);
-                fetch(url, { method: "GET", headers: { "Range": "bytes=0-0" }, signal: ctrl.signal })
-                    .then(function(res) {
+                var timer = setTimeout(function() { ctrl.abort(); resolve(false); }, timeout);
+                fetch(url, { mode: "no-cors", cache: "no-store", signal: ctrl.signal })
+                    .then(function() {
                         clearTimeout(timer);
-                        resolve(res.ok);
+                        ctrl.abort();
+                        resolve(true);
                     })
                     .catch(function() {
                         clearTimeout(timer);
@@ -202,7 +203,7 @@
 
         function pickFirstAvailable(candidates, timeout) {
             var promises = candidates.map(function(c) {
-                return probe(c.url, timeout).then(function(ok) { return { c: c, ok: ok }; });
+                return probe(c.origin, timeout).then(function(ok) { return { c: c, ok: ok }; });
             });
             return new Promise(function(resolve) {
                 var done = false;
@@ -249,10 +250,10 @@
 
         function buildCandidates(assetUrl) {
             return [
-                { name: "ghfast.top", url: "https://ghfast.top/" + assetUrl },
-                { name: "ghproxy.net", url: "https://ghproxy.net/" + assetUrl },
-                { name: "gh-proxy.com", url: "https://gh-proxy.com/" + assetUrl },
-                { name: "GitHub 官方", url: assetUrl }
+                { name: "ghfast.top", origin: "https://ghfast.top/", url: "https://ghfast.top/" + assetUrl },
+                { name: "ghproxy.net", origin: "https://ghproxy.net/", url: "https://ghproxy.net/" + assetUrl },
+                { name: "gh-proxy.com", origin: "https://gh-proxy.com/", url: "https://gh-proxy.com/" + assetUrl },
+                { name: "GitHub 官方", origin: "https://github.com/", url: assetUrl }
             ];
         }
 
@@ -263,17 +264,12 @@
                 if (picked) {
                     setChannel(picked.name, picked.url);
                 } else {
-                    channelBox.textContent = "所有通道均检测失败，请检查网络后重试";
-                    downloadBtn.textContent = "重试检测";
+                    channelBox.textContent = "通道检测失败，将直接尝试官方直链下载";
+                    chosenUrl = assetUrl;
+                    ready = true;
                     downloadBtn.disabled = false;
-                    downloadBtn.onclick = function() {
-                        channelBox.textContent = "正在重新检测下载通道...";
-                        downloadBtn.disabled = true;
-                        downloadBtn.textContent = "正在准备下载通道...";
-                        start(assetUrl);
-                    };
+                    downloadBtn.textContent = "直接下载（官方直链）";
                     copyLink.style.display = "block";
-                    chosenUrl = "https://ghproxy.net/" + assetUrl;
                 }
             });
         }
